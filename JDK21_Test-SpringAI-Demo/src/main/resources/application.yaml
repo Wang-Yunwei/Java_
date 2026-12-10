@@ -1,0 +1,13 @@
+
+spring:
+  application:
+    name: JDK21_Test-SpringAI-Demo
+
+  ai:
+    deepseek:
+      api-key: "sk-5474d8540dd54ba19aaf9743455c8e47"
+      chat:
+        model: deepseek-v4-flash
+        temperature: 0.7
+server:
+  port: 8811

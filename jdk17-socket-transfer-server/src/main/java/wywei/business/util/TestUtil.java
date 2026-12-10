@@ -1,36 +1,49 @@
 package wywei.business.util;
 
-//import org.opencv.core.Core;
-//import org.opencv.core.CvType;
-//import org.opencv.core.Mat;
+import org.opencv.core.Core;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 
 /**
  * @author WangYunwei [2024-07-14]
  */
 public class TestUtil {
 
-//    static {
-//        System.loadLibrary(Core.NATIVE_LIBRARY_NAME);
-//    }
+    static {
+        System.loadLibrary(Core.NATIVE_LIBRARY_NAME);
+    }
 
     public static void main(String[] args) {
 
-//        StringBuffer result = new StringBuffer();
-//        try {
-//            // 执行命令
-//            Process process = Runtime.getRuntime().exec("cmd /c hostname");
-//            // 读取输出
-//            BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), "UTF-8"));
-//            String line;
-//            while ((line = reader.readLine()) != null) {
-//                result.append(line);
-//            }
-//            int i = process.waitFor();
-//            System.out.println("执行状态码:" + i);
-//        } catch (Exception e) {
-//            e.printStackTrace();
-//        }
-//        System.out.println("Windows10".equals(result.toString()));
+        TestEnum execute = TestEnum.TEST_1;
+
+        switch (execute) {
+            case TEST_1 -> {
+                StringBuilder result = new StringBuilder();
+                try {
+                    // 执行命令
+                    Process process = Runtime.getRuntime().exec("cmd /c hostname");
+                    // 读取输出
+                    BufferedReader
+                        reader = new BufferedReader(
+                        new InputStreamReader(process.getInputStream(), "UTF-8"));
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        result.append(line);
+                    }
+                    int i = process.waitFor();
+                    System.out.println("执行状态码:" + i);
+                } catch (Exception e) {
+                    System.out.println(e.getMessage());
+                }
+                System.out.println("Windows10".contentEquals(result));
+            }
+            case TEST_2 -> {
+
+            }
+            default -> System.out.println("xxx");
+        }
 
 //        System.out.println("Welcome to OpenCV " + Core.VERSION);
 //        System.loadLibrary(Core.NATIVE_LIBRARY_NAME);
@@ -54,5 +67,10 @@ public class TestUtil {
 //        Imgcodecs.imwrite("output.jpg", grayImage);
 //
 //        System.out.println("图片已成功转换为灰度并保存");
+    }
+
+    enum TestEnum {
+        TEST_1,
+        TEST_2;
     }
 }

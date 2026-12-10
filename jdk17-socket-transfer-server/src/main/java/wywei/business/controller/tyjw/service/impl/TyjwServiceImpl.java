@@ -61,7 +61,8 @@ public class TyjwServiceImpl implements ITyjwService {
     private int port;
     private Channel tcpChannel;
 
-    public TyjwServiceImpl(EApiFeign feign, ApplicationEventPublisher publisher, IWebSocketService webSocketService) {
+    public TyjwServiceImpl(EApiFeign feign, ApplicationEventPublisher publisher,
+        IWebSocketService webSocketService) {
 
         this.feign = feign;
         this.publisher = publisher;
@@ -90,6 +91,7 @@ public class TyjwServiceImpl implements ITyjwService {
      */
     private <T> T handleAuth(Supplier<T> supplier) {
 
+        // 如果发现系统没有Tyjw的Token则先去请求一个后再执行业务代码
         if (auth.getCompanyId() == null || !StringUtils.isNoneBlank(auth.getAccessToken())) {
             getToken(new GetTokenInp());
         }
@@ -103,7 +105,9 @@ public class TyjwServiceImpl implements ITyjwService {
             return result.getContent();
         } else {
             auth.setAccessToken(null);
-            throw new BusinessException(valueOf(result.getState()), result.getState() == -201 ? result.getMessage() + "(后台系统将在3分钟后自动尝试重新登录)" : result.getMessage());
+            throw new BusinessException(valueOf(result.getState()),
+                result.getState() == -201 ? result.getMessage() + "(后台系统将在3分钟后自动尝试重新登录)"
+                    : result.getMessage());
         }
     }
 
@@ -116,7 +120,8 @@ public class TyjwServiceImpl implements ITyjwService {
         log.info(">>> {}", byteBuf);
     }
 
-    private void sendByteBuf(ByteBuf buf, TyjwEnum anEnum, JsonNode jsonNode, TyjwServiceImpl.WebSocketFunction<ByteBuf, String, JsonNode> fun) {
+    private void sendByteBuf(ByteBuf buf, TyjwEnum anEnum, JsonNode jsonNode,
+        TyjwServiceImpl.WebSocketFunction<ByteBuf, String, JsonNode> fun) {
 
         buf.writeShort(TyjwEnum.请求帧头.getInstruct());// 帧头
         buf.writeShort(0);// 数据长度,占位临时赋值为0
@@ -136,28 +141,37 @@ public class TyjwServiceImpl implements ITyjwService {
         String instruct = jsonNode.get("指令编号").asText();
         String action = jsonNode.get("动作编号").asText();
         if (StringUtils.isEmpty(instruct) && StringUtils.isEmpty(action)) {
-            webSocketService.sendMessage(boxNumber, String.format(WebSocketServiceImpl.errorMessage, "指令编号或动作编号不能为空!"));
+            webSocketService.sendMessage(boxNumber,
+                String.format(WebSocketServiceImpl.errorMessage, "指令编号或动作编号不能为空!"));
         }
-        TyjwEnum anEnum = TyjwEnum.getEnum(Integer.parseInt(instruct, 16), Integer.parseInt(action, 16));
+        TyjwEnum anEnum =
+            TyjwEnum.getEnum(Integer.parseInt(instruct, 16), Integer.parseInt(action, 16));
         if (null != tcpChannel && tcpChannel.isActive()) {
             log.info(anEnum.name());
             switch (anEnum) {
-                case 航线飞行_航线规划 -> sendByteBuf(aDefault.buffer(), anEnum, jsonNode, (arg1, arg2, arg3) -> {
-                    try {
-                        PlanLineDataDTO planLineDataDto = obm.readValue(jsonNode.get("航线数据").asText(), PlanLineDataDTO.class);
-                        TyjwProtoBuf.PlanLineData planLineData = TyjwParameterMapping.getPlanLineData(planLineDataDto);
-                        arg1.writeBytes(planLineData.toByteArray());
-                    } catch (JsonProcessingException e) {
-                        throw new RuntimeException(e);
-                    }
-                });
+                case 航线飞行_航线规划 ->
+                    sendByteBuf(aDefault.buffer(), anEnum, jsonNode, (arg1, arg2, arg3) -> {
+                        try {
+                            PlanLineDataDTO planLineDataDto =
+                                obm.readValue(jsonNode.get("航线数据").asText(),
+                                    PlanLineDataDTO.class);
+                            TyjwProtoBuf.PlanLineData planLineData =
+                                TyjwParameterMapping.getPlanLineData(planLineDataDto);
+                            arg1.writeBytes(planLineData.toByteArray());
+                        } catch (JsonProcessingException e) {
+                            throw new RuntimeException(e);
+                        }
+                    });
                 case 手动飞行_切换无人机控制权 -> {
-                    WsChannelDetails wsChannelDetails = webSocketService.getWsChannels().get(boxNumber);
+                    WsChannelDetails wsChannelDetails =
+                        webSocketService.getWsChannels().get(boxNumber);
                     if (wsChannelDetails != null) {
                         String userId = jsonNode.get("用户ID").asText();
                         wsChannelDetails.setControlPower(userId);
                         log.info("修改 {} 的控制权为 {}", boxNumber, userId);
-                        sendByteBuf(aDefault.buffer(), anEnum, jsonNode, (arg1, arg2, arg3) -> arg1.writeByte(Byte.parseByte(arg3.get("数据").asText())));
+                        sendByteBuf(aDefault.buffer(), anEnum, jsonNode,
+                            (arg1, arg2, arg3) -> arg1.writeByte(
+                                Byte.parseByte(arg3.get("数据").asText())));
                     }
                 }
                 case 喊话器_实时喊话 -> {
@@ -165,7 +179,8 @@ public class TyjwServiceImpl implements ITyjwService {
                     byte[] inData = Base64.getDecoder().decode(jsonNode.get("音频数据").asText());
                     List<byte[]> bytes = ByteUtil.splitByteArray(inData, 110);
                     for (byte[] by : bytes) {
-                        sendByteBuf(aDefault.buffer(), anEnum, jsonNode, (arg1, arg2, arg3) -> arg1.writeBytes(by));
+                        sendByteBuf(aDefault.buffer(), anEnum, jsonNode,
+                            (arg1, arg2, arg3) -> arg1.writeBytes(by));
                     }
                 }
                 case MOP数据透传 -> {
@@ -177,31 +192,41 @@ public class TyjwServiceImpl implements ITyjwService {
                         Arrays.stream(split).forEach(el -> {
                             String[] split1 = el.split("-");
                             switch (split1[1]) {
-                                case "byte" -> arg1.writeByte(Byte.parseByte(arg3.get(split1[0]).asText()));
-                                case "bytes" -> arg1.writeBytes(ByteUtil.stringToByte(arg3.get(split1[0]).asText()));
-                                case "short" -> arg1.writeShort(Short.parseShort(arg3.get(split1[0]).asText()));
-                                case "int" -> arg1.writeInt(Integer.parseInt(arg3.get(split1[0]).asText()));
-                                case "long" -> arg1.writeLong(Long.parseLong(arg3.get(split1[0]).asText()));
-                                case "float" -> arg1.writeFloat(Float.parseFloat(arg3.get(split1[0]).asText()));
-                                case "double" -> arg1.writeDouble(Double.parseDouble(arg3.get(split1[0]).asText()));
-                                case "base64" ->
-                                        arg1.writeBytes(Base64.getDecoder().decode(arg3.get(split1[0]).asText()));
+                                case "byte" ->
+                                    arg1.writeByte(Byte.parseByte(arg3.get(split1[0]).asText()));
+                                case "bytes" -> arg1.writeBytes(
+                                    ByteUtil.stringToByte(arg3.get(split1[0]).asText()));
+                                case "short" ->
+                                    arg1.writeShort(Short.parseShort(arg3.get(split1[0]).asText()));
+                                case "int" ->
+                                    arg1.writeInt(Integer.parseInt(arg3.get(split1[0]).asText()));
+                                case "long" ->
+                                    arg1.writeLong(Long.parseLong(arg3.get(split1[0]).asText()));
+                                case "float" ->
+                                    arg1.writeFloat(Float.parseFloat(arg3.get(split1[0]).asText()));
+                                case "double" -> arg1.writeDouble(
+                                    Double.parseDouble(arg3.get(split1[0]).asText()));
+                                case "base64" -> arg1.writeBytes(
+                                    Base64.getDecoder().decode(arg3.get(split1[0]).asText()));
                             }
                         });
                     }
                 });
             }
             // 记录操作日志到 MQTT
-            MQClient.publish(format(MQClient.taskTopic, boxNumber, jsonNode.get("任务ID").asText()), jsonNode.toString().getBytes(), 1, false);
+            MQClient.publish(format(MQClient.taskTopic, boxNumber, jsonNode.get("任务ID").asText()),
+                jsonNode.toString().getBytes(), 1, false);
         } else {
-            webSocketService.sendMessage(boxNumber, String.format(WebSocketServiceImpl.errorMessage, "TCP 连接不存在!"));
+            webSocketService.sendMessage(boxNumber,
+                String.format(WebSocketServiceImpl.errorMessage, "TCP 连接不存在!"));
         }
     }
 
     @Override
     public void startTcpConnect() {
 
-        ChannelFuture tcpClient = SocketUtil.createTcpClient(new TyjwChannelInboundHandler(), host, port);
+        ChannelFuture tcpClient =
+            SocketUtil.createTcpClient(new TyjwChannelInboundHandler(), host, port);
         if (null != tcpClient) {
             tcpChannel = tcpClient.channel();
             ByteBuf buf = Unpooled.buffer();
@@ -222,7 +247,13 @@ public class TyjwServiceImpl implements ITyjwService {
             int instruct = buf.getByte(4) & 0xFF;
             TyjwEnum anEnum;
             // 指令过滤, 以下项没有 action
-            if (instruct == TyjwEnum.注册.getInstruct() || instruct == TyjwEnum.心跳.getInstruct() || instruct == TyjwEnum.状态通知_图片上传完成通知.getInstruct() || instruct == TyjwEnum.状态通知_云盒开关机通知.getInstruct() || instruct == TyjwEnum.无人机实时数据_信道质量.getInstruct() || instruct == TyjwEnum.无人机实时数据_状态数据.getInstruct() || instruct == TyjwEnum.无人机实时数据_遥测数据.getInstruct() || instruct == TyjwEnum.MOP数据透传.getInstruct()) {
+            if (instruct == TyjwEnum.注册.getInstruct() || instruct == TyjwEnum.心跳.getInstruct()
+                || instruct == TyjwEnum.状态通知_图片上传完成通知.getInstruct()
+                || instruct == TyjwEnum.状态通知_云盒开关机通知.getInstruct()
+                || instruct == TyjwEnum.无人机实时数据_信道质量.getInstruct()
+                || instruct == TyjwEnum.无人机实时数据_状态数据.getInstruct()
+                || instruct == TyjwEnum.无人机实时数据_遥测数据.getInstruct()
+                || instruct == TyjwEnum.MOP数据透传.getInstruct()) {
                 anEnum = TyjwEnum.getEnum(instruct, 0);
                 if (instruct == TyjwEnum.注册.getInstruct()) {
                     log.info("<<< {}:{} {}成功!", host, port, anEnum.name());
@@ -255,7 +286,8 @@ public class TyjwServiceImpl implements ITyjwService {
                         contentByte = new byte[buf.readableBytes()];
                         buf.readBytes(contentByte);
                         wsReturnMap.put("原图地址", ByteUtil.bytesToStringUTF8(contentByte));
-                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(), wsReturnMap.toString());
+                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(),
+                            wsReturnMap.toString());
                         break;
                     case 状态通知_云盒开关机通知:
                         byte isShutdown = buf.readByte();
@@ -266,11 +298,15 @@ public class TyjwServiceImpl implements ITyjwService {
                         webSocketService.sendMessage(boxNumber, wsReturnMap.toString());
                         // 云盒关机后判断此次任务结束
                         if (isShutdown != 1) {
-                            WsChannelDetails wsChannelDetails = webSocketService.getWsChannels().get(wsReturnMap.get("云盒SN号").toString());
+                            WsChannelDetails wsChannelDetails = webSocketService.getWsChannels()
+                                .get(wsReturnMap.get("云盒SN号").toString());
                             if (null != wsChannelDetails.getTaskId()) {
-                                log.info("云盒 {} 即将关机,任务 {} 执行完成!", boxNumber, wsChannelDetails.getTaskId());
+                                log.info("云盒 {} 即将关机,任务 {} 执行完成!", boxNumber,
+                                    wsChannelDetails.getTaskId());
                                 // 记录操作日志到 MQTT
-                                MQClient.publish(format(MQClient.taskTopic, boxNumber, wsChannelDetails.getTaskId()), "{\"missionStatus\":0}".getBytes(), 1, false);
+                                MQClient.publish(format(MQClient.taskTopic, boxNumber,
+                                        wsChannelDetails.getTaskId()),
+                                    "{\"missionStatus\":0}".getBytes(), 1, false);
                                 wsChannelDetails.setTaskId(null);// 任务置空
                                 wsChannelDetails.setControlPower(null);// 控制权置空
                             }
@@ -284,12 +320,14 @@ public class TyjwServiceImpl implements ITyjwService {
                         contentByte = new byte[buf.readableBytes()];
                         buf.readBytes(contentByte);
                         try {
-                            TyjwProtoBuf.SignalInfo signalInfo = TyjwProtoBuf.SignalInfo.parseFrom(contentByte);
+                            TyjwProtoBuf.SignalInfo signalInfo =
+                                TyjwProtoBuf.SignalInfo.parseFrom(contentByte);
                             wsReturnMap.put("数据", printer.print(signalInfo));
                         } catch (InvalidProtocolBufferException e) {
                             throw new RuntimeException(e);
                         }
-                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(), wsReturnMap.toString());
+                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(),
+                            wsReturnMap.toString());
                         break;
                     case 无人机实时数据_状态数据:
                     case 无人机实时数据_遥测数据:
@@ -297,20 +335,24 @@ public class TyjwServiceImpl implements ITyjwService {
                         buf.readBytes(contentByte);
                         try {
                             if (anEnum.getInstruct() == 0xA8) {
-                                TyjwProtoBuf.UavState uavState = TyjwProtoBuf.UavState.parseFrom(contentByte);
+                                TyjwProtoBuf.UavState uavState =
+                                    TyjwProtoBuf.UavState.parseFrom(contentByte);
                                 wsReturnMap.put("云盒SN号", uavState.getBoxSn());
                                 wsReturnMap.put("数据", printer.print(uavState));
-                                wsReturnMap.put("用户ID", webSocketService.getWsChannels().get(uavState.getBoxSn()));
+                                wsReturnMap.put("用户ID",
+                                    webSocketService.getWsChannels().get(uavState.getBoxSn()));
 //                                batteryPower = uavState.getBatteryState().getBatteryPower(); //不断获取电池电量
                             } else {
-                                TyjwProtoBuf.TelemetryData telemetryData = TyjwProtoBuf.TelemetryData.parseFrom(contentByte);
+                                TyjwProtoBuf.TelemetryData telemetryData =
+                                    TyjwProtoBuf.TelemetryData.parseFrom(contentByte);
                                 wsReturnMap.put("云盒SN号", telemetryData.getBoxSn());
                                 wsReturnMap.put("数据", printer.print(telemetryData));
                             }
                         } catch (InvalidProtocolBufferException e) {
                             throw new RuntimeException(e);
                         }
-                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(), wsReturnMap.toString());
+                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(),
+                            wsReturnMap.toString());
                         break;
                     case 航线飞行_航线规划:
                     case 手动飞行_起飞:
@@ -349,7 +391,8 @@ public class TyjwServiceImpl implements ITyjwService {
                         wsReturnMap.put("错误码", buf.readInt());
                         buf.readBytes(boxSnByte);
                         wsReturnMap.put("云盒SN号", ByteUtil.bytesToStringUTF8(boxSnByte));
-                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(), wsReturnMap.toString());
+                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(),
+                            wsReturnMap.toString());
                         break;
                     case 相机_实时激光测距:
                     case 相机_手动激光测距:
@@ -366,7 +409,8 @@ public class TyjwServiceImpl implements ITyjwService {
                         wsReturnMap.put("距离", buf.readFloat());
                         buf.readBytes(boxSnByte);
                         wsReturnMap.put("云盒SN号", ByteUtil.bytesToStringUTF8(boxSnByte));
-                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(), wsReturnMap.toString());
+                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(),
+                            wsReturnMap.toString());
                         break;
                     case 相机_打开单点测温:
                         wsReturnMap.put("加密标志", buf.readByte());
@@ -381,7 +425,8 @@ public class TyjwServiceImpl implements ITyjwService {
                         wsReturnMap.put("温度", buf.readFloat());
                         buf.readBytes(boxSnByte);
                         wsReturnMap.put("云盒SN号", ByteUtil.bytesToStringUTF8(boxSnByte));
-                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(), wsReturnMap.toString());
+                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(),
+                            wsReturnMap.toString());
                         break;
                     case 相机_打开区域测温:
                         wsReturnMap.put("加密标志", buf.readByte());
@@ -404,7 +449,8 @@ public class TyjwServiceImpl implements ITyjwService {
                         wsReturnMap.put("最高温度y坐标", buf.readFloat());
                         buf.readBytes(boxSnByte);
                         wsReturnMap.put("云盒SN号", ByteUtil.bytesToStringUTF8(boxSnByte));
-                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(), wsReturnMap.toString());
+                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(),
+                            wsReturnMap.toString());
                         break;
                     case 状态通知_无人机准备完成通知:
                         wsReturnMap.put("加密标志", buf.readByte());
@@ -415,7 +461,8 @@ public class TyjwServiceImpl implements ITyjwService {
                         wsReturnMap.put("海拔高度", buf.readInt());
                         buf.readBytes(boxSnByte);
                         wsReturnMap.put("云盒SN号", ByteUtil.bytesToStringUTF8(boxSnByte));
-                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(), wsReturnMap.toString());
+                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(),
+                            wsReturnMap.toString());
                         break;
                     case 返回码:
                         wsReturnMap.put("加密标志", buf.readByte());
@@ -432,7 +479,8 @@ public class TyjwServiceImpl implements ITyjwService {
                         wsReturnMap.put("媒体文件数量", buf.readShort());
                         buf.readBytes(boxSnByte);
                         wsReturnMap.put("云盒SN号", ByteUtil.bytesToStringUTF8(boxSnByte));
-                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(), wsReturnMap.toString());
+                        webSocketService.sendMessage(wsReturnMap.get("云盒SN号").toString(),
+                            wsReturnMap.toString());
                         break;
                     default:
                         break;
@@ -448,7 +496,8 @@ public class TyjwServiceImpl implements ITyjwService {
     @Override
     public void getToken() {
 
-        if (!"windows10".equals(ExecShell.exec("hostname")) && Strings.isBlank(auth.getAccessToken())) {
+        if (!"windows10".equals(ExecShell.exec("hostname")) && Strings.isBlank(
+            auth.getAccessToken())) {
             getToken(new GetTokenInp());
             log.info("GetAccessToken: 0 0 2 * * ?");
         }
@@ -479,7 +528,8 @@ public class TyjwServiceImpl implements ITyjwService {
     public List<GetCloudBoxListOup> getCloudBoxList() {
 
         return handleAuth(() -> {
-            ResponseTy<List<GetCloudBoxListOup>> result = feign.cloudBoxList(auth.getCompanyId(), auth.getAccessToken());
+            ResponseTy<List<GetCloudBoxListOup>> result =
+                feign.cloudBoxList(auth.getCompanyId(), auth.getAccessToken());
             return processResult(result);
         });
     }
@@ -491,7 +541,8 @@ public class TyjwServiceImpl implements ITyjwService {
     public String updateCloudBox(UpdateCloudBoxInp param) {
 
         return handleAuth(() -> {
-            ResponseTy<String> result = feign.updateCloudBox(param, auth.getCompanyId(), auth.getAccessToken());
+            ResponseTy<String> result =
+                feign.updateCloudBox(param, auth.getCompanyId(), auth.getAccessToken());
             return processResult(result);
         });
     }
@@ -503,7 +554,8 @@ public class TyjwServiceImpl implements ITyjwService {
     public List<HistoryOup> history(HistoryInp param) {
 
         return handleAuth(() -> {
-            ResponseTy<List<HistoryOup>> result = feign.history(param, auth.getCompanyId(), auth.getAccessToken());
+            ResponseTy<List<HistoryOup>> result =
+                feign.history(param, auth.getCompanyId(), auth.getAccessToken());
             return processResult(result);
         });
     }
@@ -515,7 +567,8 @@ public class TyjwServiceImpl implements ITyjwService {
     public String updateLive(UpdateLiveInp param) {
 
         return handleAuth(() -> {
-            ResponseTy<String> result = feign.updateLive(param, auth.getCompanyId(), auth.getAccessToken());
+            ResponseTy<String> result =
+                feign.updateLive(param, auth.getCompanyId(), auth.getAccessToken());
             return processResult(result);
         });
     }
@@ -527,7 +580,8 @@ public class TyjwServiceImpl implements ITyjwService {
     public String openLive(String boxSn) {
 
         return handleAuth(() -> {
-            ResponseTy<String> result = feign.openLive(boxSn, auth.getCompanyId(), auth.getAccessToken());
+            ResponseTy<String> result =
+                feign.openLive(boxSn, auth.getCompanyId(), auth.getAccessToken());
             return processResult(result);
         });
     }
@@ -539,7 +593,8 @@ public class TyjwServiceImpl implements ITyjwService {
     public String closeLive(String boxSn) {
 
         return handleAuth(() -> {
-            ResponseTy<String> result = feign.closeLive(boxSn, auth.getCompanyId(), auth.getAccessToken());
+            ResponseTy<String> result =
+                feign.closeLive(boxSn, auth.getCompanyId(), auth.getAccessToken());
             return processResult(result);
         });
     }
@@ -551,7 +606,8 @@ public class TyjwServiceImpl implements ITyjwService {
     public GetLiveAddressOup getLiveAddress(String boxSn) {
 
         return handleAuth(() -> {
-            ResponseTy<GetLiveAddressOup> result = feign.getLiveAddress(boxSn, auth.getCompanyId(), auth.getAccessToken());
+            ResponseTy<GetLiveAddressOup> result =
+                feign.getLiveAddress(boxSn, auth.getCompanyId(), auth.getAccessToken());
             return processResult(result);
         });
     }
@@ -563,7 +619,8 @@ public class TyjwServiceImpl implements ITyjwService {
     public List<GetPhotosOup> getPhotos(GetPhotosInp param) {
 
         return handleAuth(() -> {
-            ResponseTy<List<GetPhotosOup>> result = feign.getPhotos(param, auth.getCompanyId(), auth.getAccessToken());
+            ResponseTy<List<GetPhotosOup>> result =
+                feign.getPhotos(param, auth.getCompanyId(), auth.getAccessToken());
             return processResult(result);
         });
     }
@@ -575,7 +632,8 @@ public class TyjwServiceImpl implements ITyjwService {
     public String convert(MultipartFile file) {
 
         return handleAuth(() -> {
-            ResponseTy<String> result = feign.convert(file, auth.getCompanyId(), auth.getAccessToken());
+            ResponseTy<String> result =
+                feign.convert(file, auth.getCompanyId(), auth.getAccessToken());
             return processResult(result);
         });
     }
@@ -587,7 +645,8 @@ public class TyjwServiceImpl implements ITyjwService {
     public String template(TemplateInp param) {
 
         return handleAuth(() -> {
-            ResponseTy<String> result = feign.template(param, auth.getCompanyId(), auth.getAccessToken());
+            ResponseTy<String> result =
+                feign.template(param, auth.getCompanyId(), auth.getAccessToken());
             return processResult(result);
         });
     }
@@ -599,7 +658,8 @@ public class TyjwServiceImpl implements ITyjwService {
     public List<RechargeDTO> hangarList() {
 
         return handleAuth(() -> {
-            ResponseTy<List<RechargeDTO>> result = feign.hangarList(auth.getCompanyId(), auth.getAccessToken());
+            ResponseTy<List<RechargeDTO>> result =
+                feign.hangarList(auth.getCompanyId(), auth.getAccessToken());
             return processResult(result);
         });
     }
@@ -611,7 +671,9 @@ public class TyjwServiceImpl implements ITyjwService {
     public String hangarControl(String hangarId, Integer instructId) {
 
         return handleAuth(() -> {
-            ResponseTy<String> result = feign.hangarControl(hangarId, instructId, auth.getCompanyId(), auth.getAccessToken());
+            ResponseTy<String> result =
+                feign.hangarControl(hangarId, instructId, auth.getCompanyId(),
+                    auth.getAccessToken());
             return processResult(result);
         });
     }
@@ -623,8 +685,10 @@ public class TyjwServiceImpl implements ITyjwService {
     public String line(PlanLineDataDTO param) {
 
         return handleAuth(() -> {
-            Map<String, String> lineData = Map.of("lineData", Base64.getEncoder().encodeToString(TyjwParameterMapping.getPlanLineData(param).toByteArray()));
-            ResponseTy<String> result = feign.line(lineData, auth.getCompanyId(), auth.getAccessToken());
+            Map<String, String> lineData = Map.of("lineData", Base64.getEncoder()
+                .encodeToString(TyjwParameterMapping.getPlanLineData(param).toByteArray()));
+            ResponseTy<String> result =
+                feign.line(lineData, auth.getCompanyId(), auth.getAccessToken());
             return processResult(result);
         });
     }
@@ -636,7 +700,8 @@ public class TyjwServiceImpl implements ITyjwService {
     public String updateAirport(UpdateAirportInp param) {
 
         return handleAuth(() -> {
-            ResponseTy<String> result = feign.updateHangar(param, auth.getCompanyId(), auth.getAccessToken());
+            ResponseTy<String> result =
+                feign.updateHangar(param, auth.getCompanyId(), auth.getAccessToken());
             return processResult(result);
         });
     }
@@ -648,7 +713,8 @@ public class TyjwServiceImpl implements ITyjwService {
     public String videoOut(String hangarId, String type) {
 
         return handleAuth(() -> {
-            ResponseTy<String> result = feign.videoOut(hangarId, type, auth.getCompanyId(), auth.getAccessToken());
+            ResponseTy<String> result =
+                feign.videoOut(hangarId, type, auth.getCompanyId(), auth.getAccessToken());
             return processResult(result);
         });
     }
@@ -660,7 +726,8 @@ public class TyjwServiceImpl implements ITyjwService {
     public String videoIn(String hangarId, String type) {
 
         return handleAuth(() -> {
-            ResponseTy<String> result = feign.videoIn(hangarId, type, auth.getCompanyId(), auth.getAccessToken());
+            ResponseTy<String> result =
+                feign.videoIn(hangarId, type, auth.getCompanyId(), auth.getAccessToken());
             return processResult(result);
         });
     }

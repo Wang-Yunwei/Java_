@@ -15,6 +15,7 @@ import io.netty.util.CharsetUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.batch.BatchTransactionManager;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import wywei.business.controller.dji.dto.AircraftDto;
@@ -37,6 +38,7 @@ import java.util.concurrent.LinkedBlockingQueue;
  */
 @Slf4j
 @Service
+@BatchTransactionManager
 public class DjiServiceImpl implements IDjiService {
 
     private final static String STREAM_PATH = "rtmp://192.168.0.221/live/%s";
